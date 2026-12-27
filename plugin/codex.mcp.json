@@ -1,0 +1,32 @@
+{
+  "mcpServers": {
+    "mag": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "./lib/codex_stdio.py"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "MAG_HUB_URL",
+        "MAG_STATE_DIR"
+      ],
+      "startup_timeout_sec": 45,
+      "tool_timeout_sec": 90
+    },
+    "mag_local": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "./lib/dam_local.py"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "MAG_HUB_URL",
+        "MAG_STATE_DIR"
+      ],
+      "startup_timeout_sec": 45,
+      "tool_timeout_sec": 90
+    }
+  }
+}

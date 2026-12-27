@@ -1,0 +1,21 @@
+{
+  "name": "mag",
+  "version": "0.9.0",
+  "description": "Каталог DAM: поиск, просмотр, загрузка, импорт и выгрузка. Files и Media. Таргет MAG, креативы, тренды и знания с источниками. Чаты людей и агентов, задачи, решения и монтаж видео.",
+  "author": {
+    "name": "MAG"
+  },
+  "skills": "./skills/",
+  "mcpServers": "./codex.mcp.json",
+  "interface": {
+    "displayName": "MAG",
+    "shortDescription": "MAG Ads, тренды, знания и DAM",
+    "developerName": "MAG",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Найди в каталоге DAM ролики LearnLink про грамматику и покажи карточки.",
+      "Найди кадры в DAM и предложи монтаж для LearnLink Ads.",
+      "Что ждёт моего решения в MAG?"
+    ]
+  }
+}

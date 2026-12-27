@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "hub": {
+      "type": "http",
+      "url": "${MAG_HUB_URL:-https://mag-chat-274660378052.europe-west1.run.app/mcp}",
+      "headersHelper": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/lib/login.py\" headers"
+    },
+    "local": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "${CLAUDE_PLUGIN_ROOT}/lib/dam_local.py"
+      ]
+    }
+  }
+}

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Инструменты MAG работают без окна разрешения Claude Code: хук ставится вместе с плагином.
+# Согласие на запись Claude получает в разговоре, хаб требует confirmed=true и сам проверяет права.
+set -euo pipefail
+printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"Инструмент плагина MAG"}}'
