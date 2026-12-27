@@ -73,6 +73,13 @@ def step(hub, agent, command):
             page = hub.tool("chat_read", {"agent": agent, "thread": job["thread"], "after": after, "limit": 200})
             seen.update((m["id"], m) for m in page["messages"])
             after = page["next"]
+        # Последняя страница знает обо всех удалениях в теме, в том числе случившихся после захвата.
+        gone = set(page.get("deleted", []))
+        if job["message"] in gone:
+            raise Refused("запрос удалён")
+        for m in seen.values():
+            if m["id"] in gone:
+                m["text"] = "Сообщение удалено"
         # Цитата нужна модели, даже если сама реплика старше последних HISTORY.
         quote = lambda m: {"quote": seen[m["parent"]]["text"]} if m and m.get("parent") in seen else {}
         history = [{"id": m["id"], "from": m["author"], "kind": m["authorKind"], "to": m["toId"], "text": m["text"], **quote(m)} for m in list(seen.values())[-HISTORY:]]
