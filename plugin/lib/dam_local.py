@@ -5,7 +5,6 @@
 без него хранилище не примет ни одной части."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-import fcntl
 import hashlib
 import json
 import os
@@ -23,9 +22,10 @@ sys.dont_write_bytecode = True  # папка установленного пла
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import media_files as files
 import login
+import osfile
 from hub import LOGIN, Dam, Hub, Refused
 
-VERSION = "0.10.2"
+VERSION = "0.10.3"
 STATE = login.STATE / "dam-files"
 KEEP_S = 30 * 24 * 3600
 WAIT_S = float(os.environ.get("MAG_LOCAL_WAIT_S") or 40)
@@ -74,14 +74,14 @@ def store(folder, name, data):
     target = home(folder)
     draft = target / f".{name}.{os.getpid()}.{threading.get_ident()}"
     fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
-    os.replace(draft, target / name)
+    osfile.steady(lambda: os.replace(draft, target / name))
 
 
 def load(folder, name):
     try:
-        return json.loads((STATE / folder / name).read_text())
+        return json.loads(osfile.steady(lambda: (STATE / folder / name).read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return None
 
@@ -176,7 +176,7 @@ class Job:
 
 def stamp(path):
     s = path.stat()
-    return [s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+    return [s.st_size, s.st_mtime_ns, osfile.changed(path)]
 
 
 def record(path):
@@ -194,7 +194,8 @@ def identity(path, progress, frames):
     known, now = load("files", name) or {}, stamp(path)
 
     def keep():
-        if stamp(path) != now:
+        same = 2 if osfile.WINDOWS else 3  # в Windows отметку изменения сдвигают и антивирус, и индексатор
+        if stamp(path)[:same] != now[:same]:
             raise Refused(f"{shown}: файл меняется во время чтения.")
         store("files", name, known)
     if known.get("stamp") != now or "blocks" not in known:
@@ -225,7 +226,7 @@ def title_of(path):
 def plan_rows(raw):
     path, rows = files.absolute(raw), []
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeDecodeError):
         raise Refused(f"{raw}: файл не читается.") from None
     for n, line in enumerate(lines, 1):
@@ -497,13 +498,15 @@ def outcome(done, total, cut, changed):
 
 
 def safe_name(name, fallback):
-    name = re.sub(r"[\x00-\x1f\x7f/\\:]", "_", name).strip().lstrip(".")
-    return name[:200] or fallback
+    name = re.sub(r'[\x00-\x1f\x7f/\\:<>"|?*]' if osfile.WINDOWS else r"[\x00-\x1f\x7f/\\:]", "_", name).strip().lstrip(".")[:200]
+    if osfile.WINDOWS:
+        name = re.sub(r"(?i)^(?=(?:con|prn|aux|nul|com\d|lpt\d)\s*(?:\.|$))", "_", name.rstrip(". "))  # имена устройств
+    return name or fallback
 
 
 def target_for(raw, name):
     out = files.absolute(raw)
-    if str(raw).endswith("/") or out.is_dir():
+    if str(raw).endswith(("/", os.sep)) or out.is_dir():
         out.mkdir(parents=True, exist_ok=True)
         return out / name
     if not out.parent.is_dir():
@@ -540,17 +543,18 @@ def claimed(target, want):
     """Временный файл этой загрузки в собственной закрытой папке рядом с целью. Чужой файл с похожим именем не найдётся,
     а два процесса не возьмут одну загрузку."""
     key = hashlib.sha256(f"{target}\n{want}".encode()).hexdigest()
-    with open(home("downloads") / f"{key}.lock", "w") as lock:
+    with open(home("downloads") / f"{key}.lock", "a") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            osfile.lock(lock.fileno(), wait=False)
         except OSError:
             raise Refused(f"{target}: этот файл уже скачивается. Дождитесь конца, ход покажет local_status.") from None
+        os.utime(lock.name)  # уборка старых записей не тронет блокировку в работе
         known, f = load("downloads", key), None
         if known:
             part = Path(known["dir"]) / "part"
             try:
                 if modes.S_ISDIR(os.lstat(part.parent).st_mode):
-                    f = os.fdopen(os.open(part, os.O_RDWR | os.O_NOFOLLOW), "r+b")
+                    f = osfile.open_own(part)
                     if file_id(f) != known["id"]:  # на этом месте уже не тот файл: он остаётся нетронутым
                         f.close()
                         f = None
@@ -560,7 +564,7 @@ def claimed(target, want):
             part = target.with_name(f".mag-{uuid.uuid4().hex[:16]}") / "part"
             try:
                 part.parent.mkdir(mode=0o700)
-                f = os.fdopen(os.open(part, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "r+b")
+                f = osfile.open_own(part, new=True)
             except OSError:
                 raise Refused(f"{target.parent}: сюда не удалось записать файл.") from None
             store("downloads", key, {"dir": str(part.parent), "id": file_id(f)})
@@ -630,7 +634,7 @@ def publish(f, part, target, want, overwrite):
 def copy(f, target, mode, want):
     """Диск без жёстких ссылок (exFAT): запись прямо в новый файл, который создан здесь. Чужой не заменяется никогда."""
     try:
-        out = os.fdopen(os.open(target, os.O_RDWR | os.O_CREAT | os.O_EXCL, mode), "w+b")
+        out = osfile.open_own(target, new=True, mode=mode)
     except FileExistsError:
         raise Refused(f"{target}: файл уже есть.") from None
     with out:
@@ -701,7 +705,7 @@ def local_download(x):
         if x.get("file_id"):
             dam = Dam(hub, **scope(x), act="read", files=[x["file_id"]])
             return {"saved": [take(dam, "/mag/files/" + x["file_id"], x["out"], x["file_id"], again, progress)]}
-        folder = x["out"].rstrip("/") + "/"
+        folder = x["out"].rstrip("/" + os.sep) + "/"
         if x.get("plan_id"):
             job = hub.tool("dam_job", {**scope(x), "plan_id": x["plan_id"]})
             if not job.get("export"):
@@ -934,6 +938,7 @@ def handle(msg):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # в Windows кодировка вывода иначе системная
     lock = threading.Lock()
 
     def answer(msg):

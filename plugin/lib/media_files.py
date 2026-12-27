@@ -8,6 +8,7 @@ import mimetypes
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 
 from hub import Refused
@@ -40,6 +41,17 @@ def absolute(raw):
     return path
 
 
+def hidden(path):
+    """Скрытое: имя с точки. В Windows ещё отметка «скрытый» (Thumbs.db) и junction — ссылка на папку, которую os.walk до 3.12 обходит."""
+    if path.name.startswith(".") or os.name != "nt":
+        return path.name.startswith(".")
+    try:
+        s = path.lstat()
+        return bool(s.st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN) or s.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    except OSError:
+        return False
+
+
 def walk(raw, missed=None):
     """Обычные файлы папки без скрытых и без ссылок наружу; имя для показа — путь внутри выбранной папки.
     В missed попадают подпапки, которые не удалось прочитать."""
@@ -50,10 +62,10 @@ def walk(raw, missed=None):
         raise Refused(f"{raw}: нет такого файла или папки.")
     out = []
     for folder, folders, names in os.walk(root, followlinks=False, onerror=lambda e: missed is not None and missed.append(str(e.filename))):
-        folders[:] = sorted(d for d in folders if not d.startswith("."))
+        folders[:] = sorted(d for d in folders if not hidden(Path(folder) / d))
         for name in sorted(names):
             path = Path(folder) / name
-            if not name.startswith(".") and path.is_file() and not path.is_symlink():
+            if not hidden(path) and path.is_file() and not path.is_symlink():
                 out.append((path, path.relative_to(root.parent).as_posix()))
     return out
 
@@ -76,7 +88,8 @@ def block_sum(chunk):
 
 
 def run(args, timeout=None):
-    return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+    return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # без окна консоли на каждый файл в Windows
 
 
 def number(value):

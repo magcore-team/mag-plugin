@@ -32,6 +32,16 @@ codex mcp login mag
 
 ## Видео и большие файлы
 
-Загрузка в медиатеку и скачивание на диск (инструменты `local_*`) работают на macOS и Linux, нужны Python 3.9+ и FFmpeg. При первой загрузке браузер попросит отдельный вход. На Windows или без Python сервер `local` не запустится, остальное работает.
+Загрузка в медиатеку и скачивание на диск (инструменты `local_*`) работают на macOS, Windows и Linux, нужен Python 3.9+. FFmpeg добавляет параметры видео и поиск копий по кадрам. При первой загрузке браузер попросит отдельный вход. Без Python сервер `local` не запустится («Connection closed»), остальное работает.
+
+На Windows нужна команда `python3`. Её даёт [Python Install Manager](https://docs.python.org/3/using/windows.html); обычный установщик Python и заглушка Microsoft Store не подходят. В PowerShell:
+
+```
+winget install 9NQ7512CXL7T -e --accept-package-agreements
+winget install Gyan.FFmpeg -e
+python3 --version
+```
+
+Последняя команда при первом запуске сама скачает Python и покажет его версию. Если вместо этого открывается Microsoft Store или команда не найдена, откройте «Пуск» → «Управление псевдонимами выполнения приложений» и включите псевдонимы Python (default). Затем начните новую сессию Claude Code или Codex.
 
 Репозиторий собирается автоматически, правки сюда не вносятся.

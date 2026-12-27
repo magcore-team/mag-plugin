@@ -8,7 +8,6 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import base64
-import fcntl
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -23,6 +22,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import osfile  # noqa: E402
 
 GATEWAY = "https://mag-chat-274660378052.europe-west1.run.app"
 PANEL = "https://dash.magcore.fyi"
@@ -53,9 +55,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def locked():
     """Claude Code, Codex и загрузка файлов обновляют один вход по очереди."""
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(STATE / "login.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fd = os.open(STATE / "login.lock", os.O_CREAT | os.O_RDWR | osfile.NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        osfile.lock(fd)
         yield
     finally:
         os.close(fd)
@@ -63,7 +65,7 @@ def locked():
 
 def load():
     try:
-        saved = json.loads((STATE / "login.json").read_text())
+        saved = json.loads(osfile.steady((STATE / "login.json").read_text))
         return saved if isinstance(saved, dict) and saved.get("refresh") else None
     except (OSError, ValueError):
         return None
@@ -74,7 +76,7 @@ def save(data):
     fd = os.open(draft, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w") as out:
         json.dump(data, out)
-    os.replace(draft, STATE / "login.json")
+    osfile.steady(lambda: os.replace(draft, STATE / "login.json"))
 
 
 def exchange(**form):
@@ -102,7 +104,7 @@ def token(rejected=None):
             try:
                 saved = exchange(grant_type="refresh_token", refresh_token=saved["refresh"])
             except NeedLogin:
-                (STATE / "login.json").unlink(missing_ok=True)
+                osfile.steady(lambda: (STATE / "login.json").unlink(missing_ok=True))
                 raise
             save(saved)
         if bound.get() and saved.get("account") != bound.get():
@@ -183,6 +185,8 @@ def login(show=print, switch=False):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
         login(lambda text: print(text, flush=True), "--switch" in sys.argv[1:])
         print(f"Вход в MAG действует: {account()}.")
