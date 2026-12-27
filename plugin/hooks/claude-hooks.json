@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo 'MAG plugin is installed. Before the first MAG task in this session call the MAG tool context_get: it returns the access rights, the rules and the items waiting for this person. If MAG tools are missing, the person has to sign in with: claude mcp login plugin:mag:hub'"
+            "command": "echo 'MAG plugin is installed. If the folder or the first request of this session is about MAG or the marketing of LearnLink, Kidskey or Midmoon, call the MAG tool context_get before answering: it returns the access rights, the rules, the items waiting for this person and new chat messages. If it lists chats, read those threads and tell the person briefly; reply in a chat only with their consent. If the session turns to these topics later, call it then. If MAG tools are missing, the person has to sign in with: claude mcp login plugin:mag:hub'"
           }
         ]
       }

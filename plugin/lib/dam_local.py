@@ -25,7 +25,7 @@ import media_files as files
 import login
 from hub import LOGIN, Dam, Hub, Refused
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 STATE = login.STATE / "dam-files"
 KEEP_S = 30 * 24 * 3600
 WAIT_S = float(os.environ.get("MAG_LOCAL_WAIT_S") or 40)
