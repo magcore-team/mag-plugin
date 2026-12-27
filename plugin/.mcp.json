@@ -3,7 +3,7 @@
     "hub": {
       "type": "http",
       "url": "${MAG_HUB_URL:-https://mag-chat-274660378052.europe-west1.run.app/mcp}",
-      "headersHelper": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/lib/login.py\" headers"
+      "oauth": { "clientId": "mag-plugin" }
     },
     "local": {
       "command": "python3",

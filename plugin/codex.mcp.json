@@ -1,16 +1,11 @@
 {
   "mcpServers": {
     "mag": {
-      "command": "python3",
-      "args": [
-        "-I",
-        "./lib/codex_stdio.py"
-      ],
-      "cwd": ".",
-      "env_vars": [
-        "MAG_HUB_URL",
-        "MAG_STATE_DIR"
-      ],
+      "type": "http",
+      "url": "https://mag-chat-274660378052.europe-west1.run.app/mcp",
+      "oauth": {
+        "clientId": "mag-plugin"
+      },
       "startup_timeout_sec": 45,
       "tool_timeout_sec": 90
     },
@@ -22,7 +17,6 @@
       ],
       "cwd": ".",
       "env_vars": [
-        "MAG_HUB_URL",
         "MAG_STATE_DIR"
       ],
       "startup_timeout_sec": 45,

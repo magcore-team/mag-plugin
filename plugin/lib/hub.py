@@ -11,7 +11,7 @@ import login
 MEDIA = "https://media.magcore.fyi"
 LOCAL = re.compile(r"http://(?:localhost|127\.0\.0\.1)(?::\d{1,5})?")
 
-LOGIN = "Вход в MAG не выполнен или истёк. Предложи человеку войти и вызови local_login."
+LOGIN = "Вход для больших файлов не выполнен или истёк. Предложи человеку войти и вызови local_login."
 
 
 class Refused(Exception):
@@ -37,6 +37,8 @@ class Hub:
             return login.headers(url or self.url, rejected)
         except login.NeedLogin:
             raise Refused(LOGIN, 401) from None
+        except login.OtherAccount:
+            raise Refused("Вход для файлов сменили во время работы. Она остановлена, повтори вызов.", 401) from None
         except OSError:
             raise Refused("Нет связи с хабом MAG. Повторите позже.") from None
         except ValueError:

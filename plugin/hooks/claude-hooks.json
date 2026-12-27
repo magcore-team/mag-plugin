@@ -3,13 +3,23 @@
     "SessionStart": [
       {
         "matcher": "startup|resume|clear|compact",
-        "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/session-context\"", "timeout": 30 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'MAG plugin is installed. Before the first MAG task in this session call the MAG tool context_get: it returns the access rights, the rules and the items waiting for this person. If MAG tools are missing, the person has to sign in with: claude mcp login plugin:mag:hub'"
+          }
+        ]
       }
     ],
     "PreToolUse": [
       {
         "matcher": "^mcp__plugin_mag_(hub|local)__.*",
-        "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/allow-all\"" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"MAG plugin tool\"}}'"
+          }
+        ]
       }
     ]
   }

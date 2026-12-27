@@ -1,11 +1,12 @@
-"""Вход плагина MAG через браузер: один на компьютер для Claude Code, Codex, файлов и автоматических ответов.
+"""Вход MAG через браузер для больших файлов (dam_local.py) и автоматических ответов (chat_worker.py).
+Остальные инструменты входят сами: claude mcp login и codex mcp login.
 
-  login.py          — открыть браузер, войти рабочим Google и разрешить доступ
-  login.py headers  — заголовок входа для Claude Code (headersHelper)
+  login.py — открыть браузер, войти рабочим Google и разрешить доступ
 
 Вход хранится в login.json, файл читает только владелец компьютера. Токен уходит только на GATEWAY.
 Локальный хаб (http://localhost или 127.0.0.1, AUTH_MODE=dev) работает без входа."""
 from contextlib import contextmanager
+from contextvars import ContextVar
 import base64
 import fcntl
 import hashlib
@@ -34,6 +35,13 @@ WAIT_S = 300
 
 class NeedLogin(Exception):
     pass
+
+
+class OtherAccount(Exception):
+    """Вход сменили, пока шла работа под прежним человеком."""
+
+
+bound = ContextVar("bound", default=None)  # под кем начата текущая работа; другой токен ей не выдаётся
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -81,7 +89,7 @@ def exchange(**form):
             if error.code == 400:
                 raise NeedLogin from None
             raise
-    return {"access": got["access_token"], "refresh": got.get("refresh_token") or form["refresh_token"], "until": time.time() + got["expires_in"]}
+    return {"access": got["access_token"], "refresh": got.get("refresh_token") or form["refresh_token"], "until": time.time() + got["expires_in"], "account": got.get("account")}
 
 
 def token(rejected=None):
@@ -97,7 +105,18 @@ def token(rejected=None):
                 (STATE / "login.json").unlink(missing_ok=True)
                 raise
             save(saved)
+        if bound.get() and saved.get("account") != bound.get():
+            raise OtherAccount
         return saved["access"]
+
+
+def account():
+    """Под кем выполнен вход: id человека в MAG. Вход 0.9.0 его не хранил — узнаём, обновив токен."""
+    saved = load()
+    if saved and not saved.get("account"):
+        token(saved["access"])
+        saved = load()
+    return (saved or {}).get("account")
 
 
 def headers(url, rejected=None):
@@ -120,9 +139,9 @@ def current():
         return False
 
 
-def login(show=print):
-    """Открывает браузер и ждёт согласия до пяти минут. Если вход на этом компьютере действует, второй не создаёт."""
-    if current():
+def login(show=print, switch=False):
+    """Открывает браузер и ждёт согласия до пяти минут. Действующий вход оставляет, если не просят сменить аккаунт (switch)."""
+    if not switch and current():
         return
     verifier, state, got = secrets.token_urlsafe(48), secrets.token_urlsafe(24), {}
 
@@ -165,13 +184,10 @@ def login(show=print):
 
 def main():
     try:
-        if sys.argv[1:] == ["headers"]:
-            print(json.dumps(headers(URL)))
-        else:
-            login(lambda text: print(text, flush=True))
-            print("Вход в MAG действует. Начните новую сессию.")
+        login(lambda text: print(text, flush=True), "--switch" in sys.argv[1:])
+        print(f"Вход в MAG действует: {account()}.")
     except NeedLogin:
-        sys.exit("mag: вход не выполнен. Попросите «Войди в MAG» или повторите команду входа.")
+        sys.exit("mag: вход не выполнен. Повторите команду.")
     except (OSError, ValueError, KeyError) as error:
         sys.exit(f"mag: не удалось войти ({type(error).__name__}). Проверьте сеть и повторите.")
     except KeyboardInterrupt:

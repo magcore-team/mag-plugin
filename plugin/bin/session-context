@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-# SessionStart-хук: вводная MAG с хаба (context_get). Без сети или токена — короткие правила; код всегда 0.
-set -euo pipefail
-here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-python3 -I "$here/../lib/mag_call.py" context || true

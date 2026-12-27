@@ -23,9 +23,9 @@ sys.dont_write_bytecode = True  # папка установленного пла
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import media_files as files
 import login
-from hub import Dam, Hub, Refused
+from hub import LOGIN, Dam, Hub, Refused
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 STATE = login.STATE / "dam-files"
 KEEP_S = 30 * 24 * 3600
 WAIT_S = float(os.environ.get("MAG_LOCAL_WAIT_S") or 40)
@@ -126,10 +126,12 @@ class Job:
 
     def __init__(self, name, work):
         self.name, self.progress, self.result, self.error, self.started = name, {}, None, None, time.time()
+        self.actor = login.bound.get()
         self.seen, self.made = False, getattr(work, "made", [])
         self.thread = threading.Thread(target=self.run, args=(work,), daemon=True)
 
     def run(self, work):
+        login.bound.set(self.actor)
         try:
             self.result = work(self.progress)
         except Refused as error:
@@ -141,6 +143,10 @@ class Job:
     def start(cls, name, work, valid=lambda job: True):
         with cls.lock:
             job = cls.all.get(name)
+            if job and job.actor != login.bound.get():
+                if job.thread.is_alive():
+                    raise Refused("Эту работу ещё выполняет другой аккаунт. Повтори позже.")
+                job = None
             if job is None or (not job.thread.is_alive() and (job.seen or not valid(job))):
                 job = cls.all[name] = cls(name, work)
                 job.thread.start()
@@ -438,7 +444,7 @@ def send_parts(dam, at, path, item, state, progress):
             broken.set()
             raise
         progress["bytes_sent"] += length
-    with ThreadPoolExecutor(min(PARALLEL, len(todo) or 1)) as pool:
+    with ThreadPoolExecutor(min(PARALLEL, len(todo) or 1), initializer=login.bound.set, initargs=(login.bound.get(),)) as pool:
         list(pool.map(send, todo))
 
 
@@ -776,21 +782,21 @@ FIELDS = {
 signing, signing_lock = {}, threading.Lock()
 
 
-def sign_in(attempt):
+def sign_in(attempt, switch):
     try:
-        login.login(lambda text: attempt.update(link=text))
+        login.login(lambda text: attempt.update(link=text), switch)
         attempt["done"] = True
     except Exception as error:  # noqa: BLE001
         attempt["error"] = "вход отменён или время вышло" if isinstance(error, login.NeedLogin) else type(error).__name__
 
 
-def local_login(_x):
+def local_login(x):
     """Ждёт согласия в браузере в фоне: клиент обрывает вызовы дольше полутора минут."""
     with signing_lock:
         attempt = signing.get("now")
         if attempt is None:
             attempt = signing["now"] = {}
-            attempt["thread"] = threading.Thread(target=sign_in, args=(attempt,), daemon=True)
+            attempt["thread"] = threading.Thread(target=sign_in, args=(attempt, x.get("switch", False)), daemon=True)
             attempt["thread"].start()
     attempt["thread"].join(WAIT_S)
     if attempt["thread"].is_alive():
@@ -800,7 +806,7 @@ def local_login(_x):
             del signing["now"]
     if "error" in attempt:
         raise Refused(f"Вход не выполнен: {attempt['error']}.")
-    return {"state": "done", "next": "Вход действует. Если инструментов MAG не видно, начните новую сессию; в Claude Code можно переподключить hub в /mcp."}
+    return {"state": "done", "next": "Сверь account с id человека в context_get; если они разные, предложи local_login со switch=true. Если остальных local_* не видно, нужна новая сессия; в Claude Code можно переподключить local в /mcp."}
 
 
 PLAN = {"type": "string", "pattern": "^opr_[0-9a-f]{32}$"}
@@ -811,7 +817,7 @@ OFFSET = {"type": "integer", "minimum": 0, "description": "С какого фа�
 # с согласием в браузере) — с openWorldHint=false Codex не спрашивает о нём второй раз.
 READ, NEW, FILES, AGREED = (True, False), (False, False), (False, True), (False, False, False)
 TOOLS = {
-    "local_login": (local_login, AGREED, "Войти в MAG рабочим аккаунтом: откроет браузер на этом компьютере. Вызывай, когда человек просит войти или вход истёк.", {}, []),
+    "local_login": (local_login, AGREED, "Отдельный вход для передачи больших файлов с этого компьютера: откроет браузер. Вызывай, когда local_* просят войти. Остальные инструменты MAG входят через сам клиент.", {"switch": {"type": "boolean", "description": "Войти заново под другим аккаунтом"}}, []),
     "local_plan": (local_plan, READ, "Список файлов папки с размерами и названиями для карточек. На диск ничего не пишет.", {**SCOPE, "paths": PATHS, **FIELDS}, ["product", "contour", "paths"]),
     "local_save_plan": (local_save_plan, NEW, "Сохранить список файлов папки в новый JSONL, чтобы поправить карточки и передать его в local_prepare_upload. Сначала спроси человека, куда.",
                         {**SCOPE, "paths": PATHS, "out": {"type": "string", "description": "Полный путь к новому файлу .jsonl"}, **FIELDS}, ["product", "contour", "paths", "out"]),
@@ -855,6 +861,37 @@ def check(schema, required, x):
             raise Refused(f"{name}: недопустимое значение.")
 
 
+for name, tool in TOOLS.items():
+    if name not in ("local_login", "local_status"):
+        tool[3]["account"] = {"type": "string", "description": "id человека из context_get: модуль сверит, что вошёл он же"}
+
+
+def signed_in():
+    """Под кем работает модуль; локальному хабу вход не нужен."""
+    if login.LOCAL.fullmatch(hub.url):
+        return None
+    try:
+        return login.account()
+    except (login.NeedLogin, OSError, ValueError, KeyError):
+        return None
+
+
+def same_person(name, x):
+    """Вход модуля отдельный: до любой работы с файлами он должен совпасть с тем, под кем работает клиент."""
+    expected = x.pop("account", None)
+    login.bound.set(None)
+    if name == "local_status" or login.LOCAL.fullmatch(hub.url):
+        return
+    who = signed_in()
+    if not who:
+        raise Refused(LOGIN)
+    if not expected:
+        raise Refused("Передай account — id человека из context_get.")
+    if expected != who:
+        raise Refused(f"Загрузка файлов подключена под {who}, а MAG — под {expected}. Предложи человеку local_login со switch=true.")
+    login.bound.set(who)
+
+
 def handle(msg):
     def reply(result):
         return {"jsonrpc": "2.0", "id": msg["id"], "result": result}
@@ -882,8 +919,12 @@ def handle(msg):
         try:
             check(tool[3], tool[4], x)
             if tool[0] is not local_login:
+                same_person(params["name"], x)
                 catalog_open(x)
             out = tool[0](x)
+            who = signed_in()
+            if who:
+                out = {**out, "account": who}
             return reply({"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}], **({"isError": True} if out.get("state") in ("failed", "interrupted") else {})})
         except Refused as error:
             return reply({"content": [{"type": "text", "text": str(error)}], "isError": True})
