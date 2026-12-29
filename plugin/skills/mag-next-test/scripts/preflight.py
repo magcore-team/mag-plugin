@@ -119,7 +119,19 @@ def estimate(data, budget):
                 expected_per_arm=float(budget * events / spend / 2), required_eur=float(2 * per_arm))
 
 
+def same_basis(data):
+    """Refuse inconsistent inputs before any decision, even when the proxy would not be needed."""
+    proxy = data.get("proxy")
+    events = [data, proxy] if isinstance(proxy, dict) else [data]
+    if any(e.get("model") != "last_paid" for e in events):
+        raise ValueError("Для каждого события нужна модель last_paid: в ней ученик учтён один раз. Доли U-shape не подходят.")
+    # Exact Decimal comparison. An unknown spend is not a mismatch, estimate() handles it.
+    if len({positive(e, "spend_eur") for e in events if e.get("spend_eur") is not None}) > 1:
+        raise ValueError("Расход у замены и целевого события разный. Нужны оба числа одной кампании за одно окно.")
+
+
 def decide(data):
+    same_basis(data)
     budget = positive(data, "budget_eur")
     ceiling = positive(data, "max_budget_eur") if "max_budget_eur" in data else budget
     if ceiling < budget or budget * 50 != int(budget * 50):
