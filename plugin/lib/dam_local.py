@@ -25,7 +25,7 @@ import login
 import osfile
 from hub import LOGIN, Dam, Hub, Refused
 
-VERSION = "0.10.3"
+VERSION = "0.12.0"
 STATE = login.STATE / "dam-files"
 KEEP_S = 30 * 24 * 3600
 WAIT_S = float(os.environ.get("MAG_LOCAL_WAIT_S") or 40)
@@ -280,7 +280,7 @@ def selection(x, missed):
 # ---------- инструменты ----------
 
 def scope(x):
-    return {"product": x["product"], "contour": x["contour"]}
+    return {"product": x["product"]}
 
 
 def named(kind, x):
@@ -451,7 +451,7 @@ def send_parts(dam, at, path, item, state, progress):
 
 def local_upload(x):
     saved = load("uploads", x["plan_id"] + ".json")
-    if not saved or any(saved[k] != x[k] for k in ("product", "contour")):
+    if not saved or saved["product"] != x["product"]:
         raise Refused("На этом компьютере нет файлов для такого плана. Подготовьте его через local_prepare_upload.")
     state = hub.tool("dam_job", {**scope(x), "plan_id": x["plan_id"]})["state"]
     if state not in ("running", "done"):
@@ -776,7 +776,7 @@ def local_status(x):
 
 TEXT = {"type": "string"}
 PATHS = {"type": "array", "items": TEXT, "minItems": 1, "maxItems": 100, "description": "Полные пути к файлам или папкам"}
-SCOPE = {"product": {"type": "string", "enum": ["ll", "kk", "mm"]}, "contour": {"type": "string", "enum": ["ads", "smm"]}}
+SCOPE = {"product": {"type": "string", "enum": ["ll", "kk", "mm"]}}
 FIELDS = {
     "brand": {"type": "string", "description": "learnlink, kidskey, midmoon или unbranded"},
     "category": {"type": "string", "enum": ["footage", "ugc", "testimonial", "lesson", "creative", "generated", "photo", "brand_asset", "character", "audio", "other"]},
@@ -822,27 +822,27 @@ OFFSET = {"type": "integer", "minimum": 0, "description": "С какого фа�
 READ, NEW, FILES, AGREED = (True, False), (False, False), (False, True), (False, False, False)
 TOOLS = {
     "local_login": (local_login, AGREED, "Отдельный вход для передачи больших файлов с этого компьютера: откроет браузер. Вызывай, когда local_* просят войти. Остальные инструменты MAG входят через сам клиент.", {"switch": {"type": "boolean", "description": "Войти заново под другим аккаунтом"}}, []),
-    "local_plan": (local_plan, READ, "Список файлов папки с размерами и названиями для карточек. На диск ничего не пишет.", {**SCOPE, "paths": PATHS, **FIELDS}, ["product", "contour", "paths"]),
+    "local_plan": (local_plan, READ, "Список файлов папки с размерами и названиями для карточек. На диск ничего не пишет.", {**SCOPE, "paths": PATHS, **FIELDS}, ["product", "paths"]),
     "local_save_plan": (local_save_plan, NEW, "Сохранить список файлов папки в новый JSONL, чтобы поправить карточки и передать его в local_prepare_upload. Сначала спроси человека, куда.",
-                        {**SCOPE, "paths": PATHS, "out": {"type": "string", "description": "Полный путь к новому файлу .jsonl"}, **FIELDS}, ["product", "contour", "paths", "out"]),
+                        {**SCOPE, "paths": PATHS, "out": {"type": "string", "description": "Полный путь к новому файлу .jsonl"}, **FIELDS}, ["product", "paths", "out"]),
     "local_prepare_upload": (local_prepare_upload, READ,
                              "Подготовить загрузку файлов или папки в каталог DAM: хеши, параметры, отпечатки кадров и план с дублями. Ничего не передаёт. "
                              "Для новых карточек нужны brand и category. mode=variants — форматы одного ролика в одной карточке, asset_id — добавить к карточке, separate — не объединять по кадрам.",
                              {**SCOPE, "paths": PATHS, "plan_file": {"type": "string", "description": "Полный путь к JSONL из local_save_plan"}, **FIELDS, "title": TEXT, "summary": TEXT,
                               "meta": {"type": "object"}, "mode": {"type": "string", "enum": ["separate", "variants"]}, "asset_id": {"type": "string", "pattern": "^ast_[A-Za-z0-9_-]{1,64}$"},
                               "role": {"type": "string", "enum": ["original", "transcript", "keyframe", "preview"]}, "separate": {"type": "boolean"},
-                              "analyze": {"type": "boolean", "description": "Поставить в платную разметку, по умолчанию да"}, "low_priority": {"type": "boolean"}, "offset": OFFSET}, ["product", "contour"]),
+                              "analyze": {"type": "boolean", "description": "Поставить в платную разметку, по умолчанию да"}, "low_priority": {"type": "boolean"}, "offset": OFFSET}, ["product"]),
     "local_prepare_import": (local_prepare_import, READ, "Проверить выборку импорта из JSONL на диске. drive: drive_id, path, size, brand, category. meta: video_id, brand.",
-                             {**SCOPE, "source": {"type": "string", "enum": ["drive", "meta"]}, "file": TEXT, "offset": OFFSET}, ["product", "contour", "source", "file"]),
+                             {**SCOPE, "source": {"type": "string", "enum": ["drive", "meta"]}, "file": TEXT, "offset": OFFSET}, ["product", "source", "file"]),
     "local_upload": (local_upload, AGREED, "Передать файлы согласованного плана после dam_upload_start. Большие файлы идут в фоне, повтор продолжает с места обрыва.",
-                     {**SCOPE, "plan_id": PLAN}, ["product", "contour", "plan_id"]),
+                     {**SCOPE, "plan_id": PLAN}, ["product", "plan_id"]),
     "local_status": (local_status, READ, "Ход передач и скачиваний на этом компьютере.", {"plan_id": PLAN}, []),
     "local_download": (local_download, FILES,
                        "Скачать на компьютер со сверкой SHA-256 и докачкой: file_id — оригинал или вариант, frames_of — ключевые кадры видео, plan_id — выгрузку каталога. "
                        "overwrite=true заменяет файл, сначала спроси человека.",
                        {**SCOPE, "file_id": FILE, "frames_of": FILE, "plan_id": PLAN, "out": {"type": "string", "description": "Полный путь к файлу или папке"}, "overwrite": {"type": "boolean"}},
-                       ["product", "contour", "out"]),
-    "local_match": (local_match, READ, "Есть ли файлы с диска в каталоге: те же байты или те же кадры видео, даже если копию перекодировали.", {**SCOPE, "paths": {**PATHS, "maxItems": 20}}, ["product", "contour", "paths"]),
+                       ["product", "out"]),
+    "local_match": (local_match, READ, "Есть ли файлы с диска в каталоге: те же байты или те же кадры видео, даже если копию перекодировали.", {**SCOPE, "paths": {**PATHS, "maxItems": 20}}, ["product", "paths"]),
 }
 KINDS = {"string": str, "boolean": bool, "integer": int, "array": list, "object": dict}
 
@@ -851,6 +851,8 @@ def check(schema, required, x):
     for name in required:
         if name not in x:
             raise Refused(f"Не хватает параметра {name}.")
+    # До 0.12.0 каталогу передавали канал. Он ни на что не влиял, поэтому привычка агента не повод для отказа.
+    x.pop("contour", None)
     for name, value in x.items():
         rule = schema.get(name)
         if rule is None:
