@@ -25,7 +25,7 @@ import login
 import osfile
 from hub import LOGIN, Dam, Hub, Refused
 
-VERSION = "0.13.1"
+VERSION = "0.15.0"
 STATE = login.STATE / "dam-files"
 KEEP_S = 30 * 24 * 3600
 WAIT_S = float(os.environ.get("MAG_LOCAL_WAIT_S") or 40)
@@ -35,7 +35,7 @@ PARALLEL = 4
 RETRIES = 5
 UMASK = os.umask(0o077)
 os.umask(UMASK)
-CARD = ("brand", "category", "title", "summary", "language", "tags", "meta")
+CARD = ("brand", "category", "title", "summary", "language", "tags", "people", "meta")
 
 hub = Hub()
 # Identify the MAG client consistently to both the hub and Media.
@@ -296,7 +296,7 @@ def listing(x):
     for raw in x["paths"]:
         for path, key in files.walk(raw, missed):
             rows.append({"path": str(path), "mime": files.mime_of(path), "size": path.stat().st_size, "brand": x.get("brand"), "category": x.get("category"),
-                         "title": title_of(path), "summary": None, "language": x.get("language"), "tags": x.get("tags") or [], "meta": {"source_path": key}})
+                         "title": title_of(path), "summary": None, "language": x.get("language"), "tags": x.get("tags") or [], "people": x.get("people"), "meta": {"source_path": key}})
     return rows, {"files": len(rows), "bytes": sum(r["size"] for r in rows), **unread(missed)}
 
 
@@ -330,6 +330,12 @@ def local_prepare_upload(x):
             raise Refused("offset за концом списка.")
         if x.get("mode") == "variants" and len(rows) > PLAN_FILES:
             raise Refused(f"У одного ролика не больше {PLAN_FILES} вариантов.")
+        # Без карточки имена людей никуда не попадут: лучше сказать до чтения файлов, чем потерять ответ человека.
+        for _, key, card, _ in page:
+            if card.get("people") and x.get("asset_id"):
+                raise Refused("people действует только для новых карточек. Уберите его, а людей на готовой карточке отметьте через dam_edit_plan.")
+            if card.get("people") and not (card.get("brand") and card.get("category")):
+                raise Refused(f"{key}: чтобы отметить людей, укажите brand и category.")
         role, body, kept = x.get("role") or "original", [], []
         progress.update(files=len(page), files_read=0)
         for path, key, card, separate in page:
@@ -782,6 +788,7 @@ FIELDS = {
     "category": {"type": "string", "enum": ["footage", "ugc", "testimonial", "lesson", "creative", "generated", "photo", "brand_asset", "character", "audio", "other"]},
     "language": {"type": "string", "description": "Код языка речи: ru, en, es"},
     "tags": {"type": "array", "items": TEXT, "maxItems": 50},
+    "people": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 120}, "maxItems": 20, "description": "Кто на съёмке, на всех выбранных файлах: имена или номера person-001. Только со слов человека"},
 }
 signing, signing_lock = {}, threading.Lock()
 
